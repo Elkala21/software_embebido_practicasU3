@@ -9,6 +9,11 @@ if(CONFIG_LAB_1)
     list(APPEND srcs "lab1_sequential.c")
 endif()
 
+if(CONFIG_LAB_2)
+    list(APPEND srcs "lab2_tick.c")
+endif()
+
 idf_component_register(SRCS ${srcs}
                        PRIV_REQUIRES bsp
+                                     esp_timer
                                      log)
