@@ -9,6 +9,9 @@ menu "practicasU3"
         config LAB_SELF_TEST
             bool "Self test: RGB LED and servo wiring check"
 
+        config LAB_1
+            bool "Lab 1: sequential superloop with blocking delays"
+
     endchoice
 
 endmenu
