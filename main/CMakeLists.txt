@@ -1,3 +1,10 @@
-idf_component_register(SRCS "main.c"
+# Only the lab selected in menuconfig is compiled, so every lab file can define lab_run()
+set(srcs "main.c")
+
+if(CONFIG_LAB_SELF_TEST)
+    list(APPEND srcs "lab_self_test.c")
+endif()
+
+idf_component_register(SRCS ${srcs}
                        PRIV_REQUIRES bsp
                                      log)

@@ -1,0 +1,14 @@
+menu "practicasU3"
+
+    choice LAB_SELECTED
+        prompt "Lab to build"
+        default LAB_SELF_TEST
+        help
+            Only the source file of the selected lab is compiled.
+
+        config LAB_SELF_TEST
+            bool "Self test: RGB LED and servo wiring check"
+
+    endchoice
+
+endmenu
