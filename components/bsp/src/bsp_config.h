@@ -11,8 +11,8 @@
  * the channel can only pull it low, which selects 3.3 V flash, the DevKit default.
  */
 #define BSP_RGB_LED_RED_GPIO                GPIO_NUM_13
-#define BSP_RGB_LED_GREEN_GPIO              GPIO_NUM_12
-#define BSP_RGB_LED_BLUE_GPIO               GPIO_NUM_14
+#define BSP_RGB_LED_GREEN_GPIO              GPIO_NUM_14
+#define BSP_RGB_LED_BLUE_GPIO               GPIO_NUM_12
 
 #define BSP_RGB_LED_RED_LEDC_CHANNEL        LEDC_CHANNEL_0
 #define BSP_RGB_LED_GREEN_LEDC_CHANNEL      LEDC_CHANNEL_1
@@ -41,22 +41,18 @@
 #define BSP_SERVO_1_GPIO                    GPIO_NUM_18
 #define BSP_SERVO_2_GPIO                    GPIO_NUM_19
 
-/* Channels 0-2 belong to the RGB LED */
-#define BSP_SERVO_1_LEDC_CHANNEL            LEDC_CHANNEL_3
-#define BSP_SERVO_2_LEDC_CHANNEL            LEDC_CHANNEL_4
-
-#define BSP_SERVO_LEDC_SPEED_MODE           LEDC_LOW_SPEED_MODE
-/* Own timer: the RGB timer runs at 5 kHz and a LEDC timer has a single frequency */
-#define BSP_SERVO_LEDC_TIMER                LEDC_TIMER_1
-/* 50 Hz (20 ms frame): standard refresh rate for analog servos like the SG90 */
-#define BSP_SERVO_LEDC_FREQ_HZ              50
-#define BSP_SERVO_PERIOD_US                 (1000000U / BSP_SERVO_LEDC_FREQ_HZ)
 /*
- * 14 bits: 20 ms / 16384 = 1.22 us per step; one degree is ~10 us of pulse,
- * so every degree of the 0-180 range is representable.
+ * MCPWM instead of LEDC: on the ESP32, ledc_update_duty() busy-waits until the
+ * previous duty took effect (end of a 20 ms servo period), blocking the CPU ~25 ms
+ * per call. MCPWM applies the new value at the next period without waiting.
+ * Group 0 is enough: one operator has two comparators and two generators, one per servo.
  */
-#define BSP_SERVO_LEDC_RESOLUTION           LEDC_TIMER_14_BIT
-#define BSP_SERVO_LEDC_TICKS_PER_PERIOD     (1U << BSP_SERVO_LEDC_RESOLUTION)
+#define BSP_SERVO_MCPWM_GROUP               0
+/* 1 MHz: 1 tick = 1 us, so the compare value is the pulse width in microseconds */
+#define BSP_SERVO_MCPWM_RESOLUTION_HZ       1000000
+/* 50 Hz (20 ms frame): standard refresh rate for analog servos like the SG90 */
+#define BSP_SERVO_FREQ_HZ                   50
+#define BSP_SERVO_PERIOD_TICKS              (BSP_SERVO_MCPWM_RESOLUTION_HZ / BSP_SERVO_FREQ_HZ)
 
 /*
  * Pulse widths for 0 and 180 degrees: the defaults of the Arduino Servo library
