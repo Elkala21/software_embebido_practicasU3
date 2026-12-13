@@ -14,13 +14,13 @@ typedef enum {
 
 /*
  * Safe to call more than once: returns ESP_OK if already initialized.
- * Outputs start without pulses, so the servos stay still until the first
- * bsp_servo_set_angle() call.
+ * Both servos move to 0 degrees as soon as it returns.
  */
 esp_err_t bsp_servo_init(void);
 
 /*
- * angle_deg goes from 0 to BSP_SERVO_ANGLE_MAX_DEG.
+ * angle_deg goes from 0 to BSP_SERVO_ANGLE_MAX_DEG. Does not wait: the new
+ * angle is applied when the next 20 ms servo period starts.
  * Returns ESP_ERR_INVALID_STATE if bsp_servo_init() has not been called and
  * ESP_ERR_INVALID_ARG if servo or angle_deg is out of range (nothing is changed).
  */
