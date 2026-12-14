@@ -1,0 +1,194 @@
+# Prácticas de la Unidad 3: del superloop a FreeRTOS
+
+Cuatro laboratorios que resuelven **el mismo problema** con técnicas distintas en un ESP32 con ESP-IDF, para comparar cómo maneja el tiempo cada una.
+
+| Elemento | Comportamiento pedido | Periodo ideal |
+|---|---|---|
+| LED rojo | 1 s encendido y 1 s apagado | 2000 ms |
+| LED verde | 5 s encendido y 5 s apagado | 10000 ms |
+| LED azul | 10 s encendido y 10 s apagado | 20000 ms |
+| Servos 1 y 2 | De 0° a 180° y de regreso, 15 ms por grado | 5400 ms |
+
+Cada encendido de un LED y cada inicio de barrido se muestra en el monitor serie (115200 baudios).
+
+- [Cambiar de laboratorio](#cambiar-de-laboratorio)
+- [Los cuatro laboratorios](#los-cuatro-laboratorios)
+- [Comparación](#comparación)
+- [Arquitectura del programa](#arquitectura-del-programa)
+- [Conexiones](#conexiones)
+
+## Cambiar de laboratorio
+
+Se necesita ESP-IDF v5.5. Los comandos se ejecutan en una terminal de ESP-IDF, en la carpeta del proyecto. Cambia `COM7` por el puerto de tu placa.
+
+### Opción 1: desde `main` (recomendada)
+
+La rama `main` contiene los cuatro laboratorios. Solo hay que elegir cuál se compila:
+
+```bash
+git clone https://github.com/Elkala21/software_embebido_practicasU3.git
+cd software_embebido_practicasU3
+
+idf.py menuconfig              # practicasU3 -> Lab to build
+idf.py -p COM7 flash monitor   # Ctrl+] para salir del monitor
+```
+
+En el laboratorio 4, el mismo menú permite elegir entre `vTaskDelay` y `vTaskDelayUntil` (*Lab 4: delay function*).
+
+### Opción 2: ver la versión entregada de cada laboratorio
+
+Cada laboratorio terminado tiene un tag de git: `lab1`, `lab2`, `lab3` y `lab4`.
+
+```bash
+git tag                        # ver los tags disponibles
+git switch --detach lab2       # ir a la versión del laboratorio 2
+idf.py menuconfig              # practicasU3 -> Lab to build -> Lab 2
+idf.py -p COM7 flash monitor
+
+git switch main                # regresar a la versión más reciente
+```
+
+> **Importante:** git no cambia el laboratorio que se compila. Esa elección se guarda en `sdkconfig`, que no forma parte del repositorio. Después de cambiar de tag hay que elegir el laboratorio en `menuconfig`; si nunca se ha elegido uno, se compila *Self test*, una prueba de conexiones.
+
+## Los cuatro laboratorios
+
+### Laboratorio 1: superloop secuencial
+
+Archivo: [`main/lab1_sequential.c`](main/lab1_sequential.c)
+
+```text
+enciende rojo -> espera -> apaga rojo -> espera -> verde -> azul -> servo 1 -> servo 2 -> repite
+```
+
+Cada elemento trabaja cuando termina el anterior. Cada espera detiene todo el programa, así que el periodo de **todos** es la suma de todos los tiempos: 32000 ms de LEDs + 10860 ms de servos = 42860 ms.
+
+### Laboratorio 2: superloop con un solo delay
+
+Archivo: [`main/lab2_tick.c`](main/lab2_tick.c)
+
+```text
+¿le toca a alguien? -> actúa -> espera 5 ms -> contador + 1 -> repite
+```
+
+El programa da una vuelta cada 5 ms y cuenta las vueltas. Cada elemento actúa cuando el contador llega a un múltiplo de su tiempo, por lo que todos parecen trabajar a la vez.
+
+Su limitación es que la espera de 5 ms empieza *después* de ejecutar el código. Si una vuelta tarda más, por ejemplo al imprimir varios mensajes, el contador no se entera y el retraso se acumula.
+
+### Laboratorio 3: revisar el reloj
+
+Archivo: [`main/lab3_millis.c`](main/lab3_millis.c)
+
+```text
+lee el reloj -> ¿ya pasó el intervalo de alguien? -> actúa -> repite sin esperar
+```
+
+Es la técnica de `millis()` de Arduino; en ESP-IDF se usa `esp_timer_get_time()`. Cada elemento recuerda cuándo debía actuar y calcula la siguiente hora a partir de esa hora ideal, no de la real, así que un retraso no pasa a la siguiente acción.
+
+A cambio, el programa nunca suelta el procesador. Por eso fue necesario desactivar el *watchdog* de tareas, que avisa cuando una tarea lo acapara.
+
+### Laboratorio 4: tareas de FreeRTOS
+
+Archivo: [`main/lab4_freertos.c`](main/lab4_freertos.c)
+
+```text
+tarea rojo:     enciende -> espera -> apaga -> espera -> repite
+tarea verde:    enciende -> espera -> apaga -> espera -> repite
+tarea azul:     enciende -> espera -> apaga -> espera -> repite
+tarea servo 1:  avanza un grado -> espera -> repite
+tarea servo 2:  avanza un grado -> espera -> repite
+```
+
+Cada elemento es una tarea independiente. El código de cada una es tan simple como el del laboratorio 1, pero su espera solo la detiene a ella: FreeRTOS ejecuta las demás mientras tanto.
+
+Se probaron dos funciones de espera:
+
+- **`vTaskDelay`** espera desde el momento en que se llama. Si la tarea llegó tarde, conserva ese retraso.
+- **`vTaskDelayUntil`** espera hasta la siguiente hora ideal. Si la tarea llegó tarde, la espera es más corta y se recupera.
+
+## Comparación
+
+Mediciones en la placa durante unos 74 segundos (el laboratorio 1, durante unos 4 minutos). El *drift* es la diferencia entre el tiempo real y el ideal.
+
+| | Lab 1 | Lab 2 | Lab 3 | Lab 4 `vTaskDelay` | Lab 4 `vTaskDelayUntil` |
+|---|---|---|---|---|---|
+| **Técnica** | Esperas en secuencia | Un delay y un contador | Revisar el reloj | Tareas | Tareas |
+| **¿Simultáneo?** | No | Sí | Sí | Sí | Sí |
+| **Rojo enciende cada** | 42860 ms | 2000 a 2012 ms | 2000 ms | 2000 ms | 1999 a 2001 ms |
+| **Barrido cada** | 42860 ms | 5404 a 5416 ms | 5400 ms | 5400 ms | 5399 a 5401 ms |
+| **Drift** | No aplica | 148 ms y creciendo | 0 ms | 5 a 36 ms, constante | 0 a 1 ms |
+| **Procesador** | Libre en las esperas | Libre en las esperas | Siempre ocupado | Libre en las esperas | Libre en las esperas |
+
+Los periodos no incluyen el primero de cada elemento, porque al arrancar varios imprimen a la vez y se retrasan. El uso del procesador se deduce del código; no se midió.
+
+### Conclusiones
+
+1. **Lab 1 -> Lab 2:** se gana simultaneidad. El rojo pasa de encender cada 42.86 s a cada 2 s, pero el tiempo se va atrasando.
+2. **Lab 2 -> Lab 3:** se gana precisión. El retraso deja de acumularse, a cambio de ocupar el procesador todo el tiempo.
+3. **Lab 3 -> Lab 4:** con `vTaskDelayUntil` se conserva la precisión y se libera el procesador. Además, cada elemento se programa por separado. El costo es más memoria: cada tarea reserva 4 KB.
+4. **`vTaskDelay` o `vTaskDelayUntil`:** para acciones periódicas conviene `vTaskDelayUntil`. Con `vTaskDelay`, el retraso del arranque nunca se recuperó.
+
+La idea común del laboratorio 3 y de `vTaskDelayUntil` es calcular cada acción a partir de la **hora ideal** de la anterior y no de la real.
+
+## Arquitectura del programa
+
+```mermaid
+mindmap
+  root((practicasU3))
+    main
+      main.c
+        Prepara la placa
+        Inicia el laboratorio elegido
+      lab.h
+        Entrada común de todos los laboratorios
+      Laboratorios
+        lab1_sequential.c
+        lab2_tick.c
+        lab3_millis.c
+        lab4_freertos.c
+        lab_self_test.c
+      Kconfig.projbuild
+        Menú para elegir el laboratorio
+    components/bsp
+      bsp.c
+        Inicializa todo el hardware
+      bsp_rgb_led.c
+        PWM con LEDC a 5 kHz
+      bsp_servo.c
+        PWM con MCPWM a 50 Hz
+      bsp_config.h
+        Pines y ajustes de la placa
+    ESP-IDF
+      FreeRTOS
+      esp_timer
+      Drivers LEDC y MCPWM
+```
+
+Las dependencias van en una sola dirección. Los laboratorios deciden **cuándo** actuar y el componente `bsp` sabe **cómo** controlar el hardware:
+
+```mermaid
+flowchart TD
+    A["main.c"] -->|"1. bsp_init"| C["components/bsp"]
+    A -->|"2. lab_run"| B["Laboratorio elegido"]
+    B -->|"mover servo, encender LED"| C
+    B -->|"tiempo y tareas"| D["ESP-IDF"]
+    C -->|"LEDC y MCPWM"| D
+    D --> E["LED RGB y servos"]
+```
+
+Gracias a esa separación, los cuatro laboratorios usan los mismos drivers sin modificarlos. Todos definen la misma función, `lab_run()`, y solo se compila el archivo del laboratorio elegido, por lo que `main.c` nunca cambia.
+
+**¿Por qué los servos usan MCPWM y no LEDC, como el LED?** En el ESP32, LEDC puede detener el programa hasta que termina el periodo anterior, que en un servo dura 20 ms. Eso alteraba los tiempos que se querían medir. MCPWM aplica el nuevo ángulo en el siguiente periodo sin detener el programa.
+
+## Conexiones
+
+| Señal | GPIO |
+|---|---|
+| LED rojo | 13 |
+| LED verde | 14 |
+| LED azul | 12 |
+| Servo 1 | 18 |
+| Servo 2 | 19 |
+
+- El LED RGB es de **cátodo común**, con una resistencia por color.
+- Los servos (SG90) se alimentan con **5 V** y comparten tierra (GND) con el ESP32.
+- Los pines se cambian en [`components/bsp/src/bsp_config.h`](components/bsp/src/bsp_config.h).
