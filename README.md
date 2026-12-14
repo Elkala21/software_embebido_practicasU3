@@ -13,6 +13,7 @@ Cada encendido de un LED y cada inicio de barrido se muestra en el monitor serie
 
 - [Cambiar de laboratorio](#cambiar-de-laboratorio)
 - [Los cuatro laboratorios](#los-cuatro-laboratorios)
+- [Gráficas de tiempo ideal](#gráficas-de-tiempo-ideal)
 - [Comparación](#comparación)
 - [Arquitectura del programa](#arquitectura-del-programa)
 - [Conexiones](#conexiones)
@@ -105,6 +106,18 @@ Se probaron dos funciones de espera:
 - **`vTaskDelay`** espera desde el momento en que se llama. Si la tarea llegó tarde, conserva ese retraso.
 - **`vTaskDelayUntil`** espera hasta la siguiente hora ideal. Si la tarea llegó tarde, la espera es más corta y se recupera.
 
+## Gráficas de tiempo ideal
+
+Muestran cuándo debería trabajar cada elemento si el código y los mensajes no tardaran nada.
+
+![Laboratorio 1: rojo, verde, azul, servo 1 y servo 2 trabajan uno tras otro en un ciclo de 42.86 s](docs/img/tiempo_ideal_lab1.png)
+
+En el laboratorio 1 nunca trabajan dos elementos a la vez. En los demás, cada uno sigue su propio ritmo:
+
+![Laboratorios 2, 3 y 4: los cinco elementos trabajan al mismo tiempo, cada uno con su periodo](docs/img/tiempo_ideal_labs2a4.png)
+
+El barrido dura 5.43 s en el laboratorio 1 y 5.40 s en los demás porque el primero repite las posiciones 0° y 180°.
+
 ## Comparación
 
 Mediciones en la placa durante unos 74 segundos (el laboratorio 1, durante unos 4 minutos). El *drift* es la diferencia entre el tiempo real y el ideal.
@@ -131,51 +144,104 @@ La idea común del laboratorio 3 y de `vTaskDelayUntil` es calcular cada acción
 
 ## Arquitectura del programa
 
-```mermaid
-mindmap
-  root((practicasU3))
-    main
-      main.c
-        Prepara la placa
-        Inicia el laboratorio elegido
-      lab.h
-        Entrada común de todos los laboratorios
-      Laboratorios
-        lab1_sequential.c
-        lab2_tick.c
-        lab3_millis.c
-        lab4_freertos.c
-        lab_self_test.c
-      Kconfig.projbuild
-        Menú para elegir el laboratorio
-    components/bsp
-      bsp.c
-        Inicializa todo el hardware
-      bsp_rgb_led.c
-        PWM con LEDC a 5 kHz
-      bsp_servo.c
-        PWM con MCPWM a 50 Hz
-      bsp_config.h
-        Pines y ajustes de la placa
-    ESP-IDF
-      FreeRTOS
-      esp_timer
-      Drivers LEDC y MCPWM
-```
+### Capas
 
-Las dependencias van en una sola dirección. Los laboratorios deciden **cuándo** actuar y el componente `bsp` sabe **cómo** controlar el hardware:
+Cada capa usa solo las de abajo, nunca las de arriba. Los laboratorios deciden **cuándo** actuar y el componente `bsp` sabe **cómo** controlar el hardware:
+
+| Capa | Dónde | Qué contiene |
+|---|---|---|
+| Aplicación | `main/` | `app_main`, un archivo por laboratorio y el menú para elegirlo (`Kconfig.projbuild`) |
+| BSP | `components/bsp/` | Todo lo específico de la placa: pines, PWM del LED y PWM de los servos |
+| ESP-IDF | Framework | Drivers del ESP32, FreeRTOS, temporizador y mensajes |
+
+### Dependencias
+
+Cada flecha significa "usa a". La línea punteada (`PRIV_REQUIRES`) indica que la dependencia es interna: los headers públicos no la exponen.
 
 ```mermaid
 flowchart TD
-    A["main.c"] -->|"1. bsp_init"| C["components/bsp"]
-    A -->|"2. lab_run"| B["Laboratorio elegido"]
-    B -->|"mover servo, encender LED"| C
-    B -->|"tiempo y tareas"| D["ESP-IDF"]
-    C -->|"LEDC y MCPWM"| D
-    D --> E["LED RGB y servos"]
+    subgraph APP["Aplicación (main)"]
+        main_c["main.c"]
+        lab_h["lab.h<br/>lab_run"]
+        lab1["lab1_sequential.c"]
+        lab2["lab2_tick.c"]
+        lab3["lab3_millis.c"]
+        lab4["lab4_freertos.c"]
+    end
+
+    subgraph BOARD["BSP"]
+        bsp["bsp"]
+    end
+
+    subgraph IDF["ESP-IDF"]
+        timing["FreeRTOS / esp_timer / log"]
+        drivers["esp_driver_gpio / ledc / mcpwm"]
+    end
+
+    main_c --> lab_h
+    lab1 --> lab_h
+    lab2 --> lab_h
+    lab3 --> lab_h
+    lab4 --> lab_h
+
+    APP -.-> bsp
+    APP -.-> timing
+    bsp -.-> drivers
 ```
 
-Gracias a esa separación, los cuatro laboratorios usan los mismos drivers sin modificarlos. Todos definen la misma función, `lab_run()`, y solo se compila el archivo del laboratorio elegido, por lo que `main.c` nunca cambia.
+Todos los laboratorios implementan la misma función, `lab_run()`, y solo se compila el archivo del elegido. Por eso `main.c` nunca cambia y los cuatro usan los mismos drivers.
+
+`lab_self_test.c`, que no aparece en el diagrama, funciona igual: es la prueba de conexiones.
+
+### Dentro del BSP
+
+`bsp.h` es la única entrada para inicializar la placa. `bsp_config.h` es privado, así que los laboratorios no conocen los pines.
+
+```mermaid
+flowchart TD
+    bsp_c["bsp.c"] --> bsp_h["bsp.h"]
+    bsp_c --> rgb_h["bsp_rgb_led.h"]
+    bsp_c --> servo_h["bsp_servo.h"]
+
+    rgb_c["bsp_rgb_led.c"] --> rgb_h
+    servo_c["bsp_servo.c"] --> servo_h
+
+    rgb_c --> config["bsp_config.h (privado)"]
+    servo_c --> config
+
+    rgb_c --> ledc["driver/ledc"]
+    servo_c --> mcpwm["driver/mcpwm_prelude"]
+```
+
+### El programa en ejecución
+
+En los laboratorios 1, 2 y 3 una sola tarea controla los cinco elementos:
+
+```mermaid
+flowchart LR
+    loop["Tarea principal<br/>superloop"] -- "LEDC, 5 kHz" --> leds(["LED RGB"])
+    loop -- "MCPWM, 50 Hz" --> servos(["2 servos"])
+    loop -- "mensajes" --> serial(["Monitor serie"])
+```
+
+En el laboratorio 4, la tarea principal crea cinco tareas y termina:
+
+```mermaid
+flowchart LR
+    main_task["Tarea principal<br/>crea las tareas y termina"] --> led_red["led_red<br/>cada 1 s"]
+    main_task --> led_green["led_green<br/>cada 5 s"]
+    main_task --> led_blue["led_blue<br/>cada 10 s"]
+    main_task --> servo_1["servo_1<br/>cada 15 ms"]
+    main_task --> servo_2["servo_2<br/>cada 15 ms"]
+
+    led_red --> leds(["LED RGB"])
+    led_green --> leds
+    led_blue --> leds
+    servo_1 --> servos(["2 servos"])
+    servo_2 --> servos
+```
+
+Las cinco tareas tienen la misma prioridad y también escriben en el monitor serie. No intercambian datos entre ellas: cada una controla su propia salida.
 
 **¿Por qué los servos usan MCPWM y no LEDC, como el LED?** En el ESP32, LEDC puede detener el programa hasta que termina el periodo anterior, que en un servo dura 20 ms. Eso alteraba los tiempos que se querían medir. MCPWM aplica el nuevo ángulo en el siguiente periodo sin detener el programa.
 
