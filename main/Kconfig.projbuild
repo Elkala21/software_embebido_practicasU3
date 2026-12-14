@@ -15,6 +15,9 @@ menu "practicasU3"
         config LAB_2
             bool "Lab 2: simultaneous superloop with a single delay"
 
+        config LAB_3
+            bool "Lab 3: clock-watching superloop without delays"
+
     endchoice
 
 endmenu

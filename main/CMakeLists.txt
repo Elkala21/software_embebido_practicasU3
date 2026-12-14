@@ -13,7 +13,12 @@ if(CONFIG_LAB_2)
     list(APPEND srcs "lab2_tick.c")
 endif()
 
+if(CONFIG_LAB_3)
+    list(APPEND srcs "lab3_millis.c")
+endif()
+
 idf_component_register(SRCS ${srcs}
                        PRIV_REQUIRES bsp
+                                     esp_system
                                      esp_timer
                                      log)
