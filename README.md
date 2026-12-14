@@ -51,6 +51,13 @@ git switch main                # regresar a la versión más reciente
 
 > **Importante:** git no cambia el laboratorio que se compila. Esa elección se guarda en `sdkconfig`, que no forma parte del repositorio. Después de cambiar de tag hay que elegir el laboratorio en `menuconfig`; si nunca se ha elegido uno, se compila *Self test*, una prueba de conexiones.
 
+### Sin git: descargar el ZIP
+
+El ZIP de GitHub contiene los archivos de una sola versión, sin los tags, así que no permite usar `git switch`. Hay dos formas de usarlo:
+
+- **Todos los laboratorios:** en la página del repositorio, *Code -> Download ZIP* descarga `main`. El laboratorio se elige en `menuconfig`, como en la opción 1.
+- **La versión de un laboratorio:** en el selector de ramas (donde dice `main`), abre la pestaña *Tags*, elige por ejemplo `lab2` y descarga el ZIP desde ahí. También hay que elegir el laboratorio en `menuconfig`.
+
 ## Los cuatro laboratorios
 
 ### Laboratorio 1: superloop secuencial
