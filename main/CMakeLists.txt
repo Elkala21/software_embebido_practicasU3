@@ -17,6 +17,10 @@ if(CONFIG_LAB_3)
     list(APPEND srcs "lab3_millis.c")
 endif()
 
+if(CONFIG_LAB_4)
+    list(APPEND srcs "lab4_freertos.c")
+endif()
+
 idf_component_register(SRCS ${srcs}
                        PRIV_REQUIRES bsp
                                      esp_system

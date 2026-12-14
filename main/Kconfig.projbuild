@@ -18,6 +18,22 @@ menu "practicasU3"
         config LAB_3
             bool "Lab 3: clock-watching superloop without delays"
 
+        config LAB_4
+            bool "Lab 4: one FreeRTOS task per LED and servo"
+
+    endchoice
+
+    choice LAB_4_DELAY_FUNCTION
+        prompt "Lab 4: delay function"
+        depends on LAB_4
+        default LAB_4_VTASKDELAY
+
+        config LAB_4_VTASKDELAY
+            bool "vTaskDelay"
+
+        config LAB_4_VTASKDELAYUNTIL
+            bool "vTaskDelayUntil"
+
     endchoice
 
 endmenu
